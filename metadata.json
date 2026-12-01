@@ -1,0 +1,6 @@
+{
+  "name": "SemScript",
+  "description": "Generate college end-semester study notes, long answer examination questions, marking schemes, and hidden model answers directly from your syllabus or lecture notes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

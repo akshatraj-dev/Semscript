@@ -1,0 +1,222 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Hardened Global Primitives
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidPaperId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 80 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function userProfileExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // =========================================================================
+    // Validation Blueprints (Anti-Update-Gap Helpers)
+    // =========================================================================
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStringList(listVal, maxItems) {
+      return listVal is list
+        && listVal.size() <= maxItems
+        && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() >= 1 && listVal[0].size() <= 500));
+    }
+
+    function isValidNotesList(listVal) {
+      return listVal is list
+        && listVal.size() <= 12
+        && (listVal.size() == 0 || listVal[0] is map);
+    }
+
+    function isValidQuestionsList(listVal) {
+      return listVal is list
+        && listVal.size() >= 1
+        && listVal.size() <= 15
+        && listVal[0] is map;
+    }
+
+    function isValidExamPaper(data, userId, paperId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'courseCode',
+          'courseTitle',
+          'semesterLabel',
+          'difficulty',
+          'durationMinutes',
+          'totalMarks',
+          'generalInstructions',
+          'sourceExcerpt',
+          'notes',
+          'questions',
+          'checkedCriterionIds',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'courseCode',
+          'courseTitle',
+          'semesterLabel',
+          'difficulty',
+          'durationMinutes',
+          'totalMarks',
+          'generalInstructions',
+          'sourceExcerpt',
+          'notes',
+          'questions',
+          'checkedCriterionIds',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string
+        && isValidPaperId(data.id)
+        && data.id == paperId
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.courseCode is string
+        && data.courseCode.size() >= 1
+        && data.courseCode.size() <= 40
+        && data.courseTitle is string
+        && data.courseTitle.size() >= 1
+        && data.courseTitle.size() <= 180
+        && data.semesterLabel is string
+        && data.semesterLabel.size() >= 1
+        && data.semesterLabel.size() <= 140
+        && data.difficulty is string
+        && data.difficulty.size() <= 20
+        && data.difficulty in ['undergraduate', 'honors', 'applied']
+        && data.durationMinutes is number
+        && data.durationMinutes >= 30
+        && data.durationMinutes <= 360
+        && data.totalMarks is number
+        && data.totalMarks >= 5
+        && data.totalMarks <= 500
+        && isValidStringList(data.generalInstructions, 10)
+        && data.sourceExcerpt is string
+        && data.sourceExcerpt.size() <= 1000
+        && isValidNotesList(data.notes)
+        && isValidQuestionsList(data.questions)
+        && isValidStringList(data.checkedCriterionIds, 200)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection 1: /users/{userId}
+    // =========================================================================
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // =======================================================================
+      // Collection 2: /users/{userId}/papers/{paperId}
+      // =======================================================================
+      match /papers/{paperId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidPaperId(paperId)
+          && existing().ownerId == request.auth.uid
+          && userProfileExists(userId);
+
+        // Secure List Query: zero get()/exists() calls; strictly enforces resource.data.ownerId
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidPaperId(paperId)
+          && isValidExamPaper(incoming(), userId, paperId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        // Action-Based Update: strictly wrapped by isValidExamPaper()
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidPaperId(paperId)
+          && isValidExamPaper(incoming(), userId, paperId)
+          && existing().ownerId == request.auth.uid
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && userProfileExists(userId)
+          && (
+            // Action: updateChecks (marking scheme self-check progress)
+            incoming().diff(existing()).affectedKeys().hasOnly(['checkedCriterionIds', 'updatedAt'])
+          );
+
+        allow delete: if isOwner(userId)
+          && isValidId(userId)
+          && isValidPaperId(paperId)
+          && existing().ownerId == request.auth.uid
+          && userProfileExists(userId);
+      }
+    }
+  }
+}

@@ -1,0 +1,145 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Private owner record representing an authenticated SemScript user workspace.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the user."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "User display name shown in the workspace."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the workspace profile was initialized."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest profile update."
+        }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "ExamPaperDocument": {
+      "title": "Exam Paper Document",
+      "description": "A generated college end-semester examination paper with structured revision notes, long-answer questions, marking schemes, model answers, and self-check progress.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique paper identifier matching the document ID."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the paper owner."
+        },
+        "courseCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Course code such as CS301 or BIO204."
+        },
+        "courseTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180,
+          "description": "Full subject or course name."
+        },
+        "semesterLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "Formal examination header label."
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["undergraduate", "honors", "applied"],
+          "description": "Academic rigor level."
+        },
+        "durationMinutes": {
+          "type": "number",
+          "description": "Recommended examination duration in minutes (30 to 360)."
+        },
+        "totalMarks": {
+          "type": "number",
+          "description": "Total maximum marks across all questions (5 to 500)."
+        },
+        "generalInstructions": {
+          "type": "array",
+          "description": "Up to 10 concise university examination instructions."
+        },
+        "sourceExcerpt": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Short excerpt of the syllabus or lecture notes source."
+        },
+        "notes": {
+          "type": "array",
+          "description": "Up to 12 structured revision note units."
+        },
+        "questions": {
+          "type": "array",
+          "description": "1 to 15 long-answer examination questions with marking schemes and model answers."
+        },
+        "checkedCriterionIds": {
+          "type": "array",
+          "description": "Up to 200 marking scheme criterion IDs checked off by the student."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last update."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "courseCode",
+        "courseTitle",
+        "semesterLabel",
+        "difficulty",
+        "durationMinutes",
+        "totalMarks",
+        "generalInstructions",
+        "sourceExcerpt",
+        "notes",
+        "questions",
+        "checkedCriterionIds",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-private user workspace profile serving as the parent document for all saved examination papers."
+    },
+    "/users/{userId}/papers/{paperId}": {
+      "schema": { "$ref": "#/entities/ExamPaperDocument" },
+      "description": "Per-user cloud collection storing generated examination papers, study notes, marking schemes, model answers, and self-check progress."
+    }
+  }
+}
